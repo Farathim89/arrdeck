@@ -477,9 +477,43 @@ function darkPlexPages(wc) {
 // Websites in their own dark look. AniList follows the system (ArrDeck tells every page "dark"); Nyaa keeps
 // its choice in the page's storage: set to dark once, so switching it back to light (its moon button) sticks.
 const SITE_DARK = {
+  // Nyaa's own dark stylesheet sometimes never answers (the page then shows unstyled): after 4 s
+  // without it, the same Bootstrap 3 dark theme (Darkly) from cdnjs stands in.
   "nyaa.si": `if (!localStorage.getItem("theme")) { localStorage.setItem("theme", "dark"); if (typeof setThemeDark === "function") setThemeDark(); }`,
   "anilist.co": `if (!localStorage.getItem("site-theme")) { localStorage.setItem("site-theme", "system"); }`,
 };
+// Nyaa's server sometimes never answers for some of its style files, and the page then hangs and shows
+// unstyled. ArrDeck tries each one first (4 s at most, remembered 10 min): one that doesn't come is
+// skipped, and its dark theme is swapped for the same Bootstrap 3 dark theme (Darkly) from cdnjs.
+const SLOW_CSS = { urls: ["*://nyaa.si/static/css/*"],
+  stand: { "bootstrap-dark.min.css": "https://cdnjs.cloudflare.com/ajax/libs/bootswatch/3.3.7/darkly/bootstrap.min.css" } };
+const cssSeen = new Map();   // url -> { ok, at }
+const cssProbing = new Set();
+function rescueSlowCss(ses) {
+  ses.webRequest.onBeforeRequest({ urls: SLOW_CSS.urls }, (details, callback) => {
+    const url = details.url;
+    if (cssProbing.has(url)) return callback({});   // ArrDeck's own try
+    const give = (ok) => {
+      if (ok) return callback({});
+      const file = new URL(url).pathname.split("/").pop();
+      const stand = SLOW_CSS.stand[file];
+      callback(stand ? { redirectURL: stand } : { cancel: true });
+    };
+    const seen = cssSeen.get(url);
+    if (seen && Date.now() - seen.at < 10 * 60e3) return give(seen.ok);
+    cssProbing.add(url);
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 4000);
+    ses.fetch(url, { signal: ctl.signal })
+      .then(r => r.ok ? r.text().then(() => true) : false)
+      .catch(() => false)
+      .then(ok => {
+        clearTimeout(timer); cssProbing.delete(url);
+        cssSeen.set(url, { ok, at: Date.now() });
+        give(ok);
+      });
+  });
+}
 function siteDark(entry) {
   try {
     const c = entry.view.webContents;
@@ -496,6 +530,7 @@ const torrentSessions = new WeakSet();
 function watchTorrentDownloads(ses) {
   if (torrentSessions.has(ses)) return;
   torrentSessions.add(ses);
+  rescueSlowCss(ses);
   ses.on("will-download", (_e, item) => {
     const name = item.getFilename() || "download.torrent";
     if (!/\.torrent$/i.test(name) && item.getMimeType() !== "application/x-bittorrent") return;   // other files: the usual Save as

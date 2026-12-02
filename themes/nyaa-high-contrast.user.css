@@ -1,7 +1,7 @@
 /* ==UserStyle==
 @name           Nyaa readable links (Animekeeper style)
 @namespace      farathim.animekeeper
-@version        1.0.1
+@version        1.0.2
 @description    Nyaa's dark theme with easy-to-read torrent names: white, gold under the mouse, light grey once opened.
 @author         Farathim
 @license        MIT
@@ -23,6 +23,15 @@
   .search-bar, .search-bar .form-control { color: #ffffff !important; }
   .navbar input::placeholder { color: #bdbdbd !important; opacity: 1; }
   .navbar select option { background: #1e1e1e; color: #ffffff; }
+  /* the drop-downs ("No filter", "All categories") are drawn buttons with their own text inside */
+  .bootstrap-select .dropdown-toggle, .bootstrap-select .dropdown-toggle *, .bootstrap-select .filter-option,
+  .bootstrap-select .filter-option-inner-inner, .bootstrap-select .bs-placeholder { color: #ffffff !important; }
+  .bootstrap-select .caret { border-top-color: #ffffff !important; }
+  /* their open lists */
+  .bootstrap-select .dropdown-menu li a, .bootstrap-select .dropdown-menu li a .text { color: #ffffff !important; }
+  .bootstrap-select .dropdown-menu li a:hover, .bootstrap-select .dropdown-menu li a:focus,
+  .bootstrap-select .dropdown-menu li a:hover .text { color: #ffd700 !important; }
+  .bootstrap-select .dropdown-menu li.selected a .text { color: #ffd700 !important; }
   /* the page you're on, at the bottom */
   .pagination > .active > a, .pagination > .active > span { background: #332b00 !important; border-color: #ffd700 !important; color: #ffffff !important; }
   :focus-visible { outline: 2px solid #ffd700 !important; outline-offset: 1px; }

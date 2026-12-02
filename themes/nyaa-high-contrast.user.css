@@ -1,7 +1,7 @@
 /* ==UserStyle==
 @name           Nyaa readable links (Animekeeper style)
 @namespace      farathim.animekeeper
-@version        1.0.0
+@version        1.0.1
 @description    Nyaa's dark theme with easy-to-read torrent names: white, gold under the mouse, light grey once opened.
 @author         Farathim
 @license        MIT
@@ -18,6 +18,11 @@
   /* a torrent's own page: the title and its links */
   .panel-title, .panel-body a, .torrent-file-list a { color: #ffffff !important; }
   .panel-body a:hover, .torrent-file-list a:hover { color: #ffd700 !important; }
+  /* the search box and its two drop-downs at the top (were dim grey) */
+  .navbar .form-control, .navbar input, .navbar select, .navbar .btn-default, .navbar .dropdown-toggle,
+  .search-bar, .search-bar .form-control { color: #ffffff !important; }
+  .navbar input::placeholder { color: #bdbdbd !important; opacity: 1; }
+  .navbar select option { background: #1e1e1e; color: #ffffff; }
   /* the page you're on, at the bottom */
   .pagination > .active > a, .pagination > .active > span { background: #332b00 !important; border-color: #ffd700 !important; color: #ffffff !important; }
   :focus-visible { outline: 2px solid #ffd700 !important; outline-offset: 1px; }

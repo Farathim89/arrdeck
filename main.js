@@ -562,7 +562,14 @@ async function addTorrent({ magnet, file, name }) {
     const res = await fetch(`${q.url}/api/v2/torrents/add`, { method: "POST", body: form, signal: AbortSignal.timeout(20000) });
     const text = (await res.text()).trim();
     if (res.status === 403 || res.status === 401) throw new Error("qBittorrent wants a sign-in from ArrDeck. In qBittorrent: Options → Web UI → tick \"Bypass authentication for clients on localhost\".");
-    if (!res.ok || /fail/i.test(text)) throw new Error(`qBittorrent said: ${text || res.status} (already in the list?)`);
+    // qBittorrent 5.x answers in JSON ({"added_torrent_ids":[…],"success_count":1,"failure_count":0,…}),
+    // older versions with "Ok." / "Fails."
+    if (res.status === 409) throw new Error("It's already in qBittorrent's list.");
+    let json = null; try { json = JSON.parse(text); } catch {}
+    const added = json && typeof json === "object"
+      ? ((json.added_torrent_ids || []).length > 0 || json.success_count > 0 || json.pending_count > 0)
+      : /^ok\.?$/i.test(text);
+    if (!res.ok || !added) throw new Error(`qBittorrent didn't take it (already in its list?).\n\nIt said: ${text || res.status}`);
     logEvent(`torrent added: ${what}`);
     if (Notification.isSupported()) {
       const n = new Notification({ title: "Added to qBittorrent", body: what, icon: ICON });

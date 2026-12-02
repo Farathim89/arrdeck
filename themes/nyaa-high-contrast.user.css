@@ -1,7 +1,7 @@
 /* ==UserStyle==
 @name           Nyaa readable links (Animekeeper style)
 @namespace      farathim.animekeeper
-@version        1.0.2
+@version        1.0.3
 @description    Nyaa's dark theme with easy-to-read torrent names: white, gold under the mouse, light grey once opened.
 @author         Farathim
 @license        MIT
@@ -23,6 +23,14 @@
   .search-bar, .search-bar .form-control { color: #ffffff !important; }
   .navbar input::placeholder { color: #bdbdbd !important; opacity: 1; }
   .navbar select option { background: #1e1e1e; color: #ffffff; }
+  /* a dark top bar and search box, also when ArrDeck stands in Darkly for Nyaa's own dark theme
+     (Darkly's bar is green and its search box white) */
+  .navbar, .navbar-default, .navbar-inverse { background: #1d1d1d !important; border-color: #333333 !important; }
+  .navbar .form-control, .navbar input.form-control, .navbar .search-bar { background: #2b2b2b !important; border-color: #4a4a4a !important; }
+  .navbar .bootstrap-select .dropdown-toggle { background: #2b2b2b !important; border-color: #4a4a4a !important; }
+  .navbar .dropdown-menu { background: #1e1e1e !important; border-color: #444444 !important; }
+  .navbar .nav > li > a, .navbar-brand { color: #e6e6e6 !important; }
+  .navbar .nav > li > a:hover, .navbar-brand:hover { color: #ffd700 !important; }
   /* the drop-downs ("No filter", "All categories") are drawn buttons with their own text inside */
   .bootstrap-select .dropdown-toggle, .bootstrap-select .dropdown-toggle *, .bootstrap-select .filter-option,
   .bootstrap-select .filter-option-inner-inner, .bootstrap-select .bs-placeholder { color: #ffffff !important; }

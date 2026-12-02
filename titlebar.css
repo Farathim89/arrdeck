@@ -1,6 +1,14 @@
 html, body { height: 100%; overflow: hidden; background: var(--bg); user-select: none; }
 /* The white line under the bar runs the full width, under Windows' buttons too. */
 body::after { content: ""; position: fixed; left: 0; right: 0; top: 37px; height: 1px; background: var(--line); }
+body.hasSites::after { top: 68px; }   /* with the websites' bar: the line goes under that one */
+
+/* The websites' bar (AniList, Nyaa…): 31px under the title bar, same tabs, a little smaller. */
+.sites { display: none; position: fixed; left: 0; right: 0; top: 38px; height: 30px; padding: 0 12px; overflow: hidden;
+  border-top: 1px solid #333; -webkit-app-region: drag; }
+body.hasSites .sites { display: flex; align-items: stretch; }
+.sites .tab { font-size: 12px; padding: 0 12px; }
+.sites .appicon, .sites .appicon img { width: 16px; height: 16px; }
 
 /* The draggable bar; env() = the space left of Windows' min/max/close buttons. */
 .bar {

@@ -6,12 +6,13 @@
 
 ## Features
 
-- **One window, a tab per app.** Sonarr, Radarr, Lidarr, Prowlarr and Seerr out of the box; Readarr, Bazarr, Jellyseerr, Cleanuparr and qBittorrent one switch away. Every tab shows its app's own icon with a status dot: green running, amber warnings, red errors or not answering.
+- **One window, a tab per app.** Sonarr, Radarr, Lidarr, Prowlarr and Seerr out of the box; Readarr, Bazarr, Jellyseerr, Cleanuparr and qBittorrent one switch away, and the websites AniList and Nyaa on a bar of their own. Every tab shows its app's own icon with a status dot: green running, amber warnings, red errors or not answering.
+- **Websites too.** AniList and Nyaa (or any web page you add) sit on a second, thinner bar under the apps, in their dark look. Links open right in the tab, like a browser (Back returns). Magnet links and .torrent files from any tab go to your qBittorrent (it asks first).
 - **Your sign-ins stay.** Every app has its own saved session: sign in once in its tab and ArrDeck remembers it. Each app also remembers the page you were on and its own zoom.
 - **Home dashboard.** Sub-tabs for an Overview and the full Downloads (with progress and import problems), Coming up (episodes, movies, albums), Missing, Health, Requests and Alerts lists — from every app at once. Click anything to jump to it in its app.
 - **Missing and Cutoff unmet on Home.** Each app's Wanted → Missing and Wanted → Cutoff Unmet (have it, but not in the quality you want yet), folder-style: click an app, then a show, to see its episodes. Search one, Search all of a show, or Search all per app (asks first).
 - **Seerr requests on Home.** What's waiting for approval, with Approve / Decline, and what was requested lately (with its status). Optional alert for each new request.
-- **High contrast look, built in.** Black, white and gold inside Sonarr, Radarr, Lidarr, Prowlarr, Readarr, Seerr, Jellyseerr, Bazarr, Cleanuparr and qBittorrent — no browser extension needed. Can be switched off.
+- **High contrast look, built in.** Black, white and gold inside Sonarr, Radarr, Lidarr, Prowlarr, Readarr, Seerr, Jellyseerr, Bazarr, Cleanuparr and qBittorrent (and easy-to-read torrent names on Nyaa) — no browser extension needed. Can be switched off.
 - **Ignores the Windows theme.** A Windows contrast theme or light mode doesn't wash out the apps: ArrDeck always shows its own colours.
 - **Finds your API keys.** *Find my API keys* reads them from the apps' own settings files on this PC (`config.xml`, Seerr's `settings.json`, Bazarr's `config.yaml` — Windows installs or a Docker `appdata` folder) and matches them to your tabs by app and port. No copy-pasting.
 - **Tray and alerts.** Minimise (or ✕) to the tray, start with Windows, pin it to the taskbar. Alerts when a download is done, a new health warning or error shows up, or an app stops answering: on Home (Recent alerts), as a red dot on the tray icon, and as Windows notifications (with the optional Start menu entry).

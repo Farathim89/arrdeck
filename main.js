@@ -164,7 +164,22 @@ function cleanUrl(u) {
   try { if (!new URL(u).hostname) return null; } catch { return null; }
   return u;
 }
-const enabledApps = () => appList().filter((a) => a.on);
+// Websites (AniList, Nyaa, a web page you added that isn't on this PC or your network) get a bar of
+// their own under the title bar; they come after the apps (Ctrl+1…9, Ctrl+Tab, the tray menu).
+function isLocalUrl(u) {
+  try {
+    const h = new URL(u).hostname.replace(/^\[|\]$/g, "").toLowerCase();
+    return h === "localhost" || h === "::1" || !h.includes(".") || /\.(local|lan|home|internal)$/.test(h)
+      || /^(127\.|10\.|192\.168\.|169\.254\.)/.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h);
+  } catch { return true; }
+}
+const isSiteTab = (a) => !!a && (a.site || (a.custom && a.kind === "web" && !isLocalUrl(a.url)));
+const enabledApps = () => {
+  const on = appList().filter((a) => a.on);
+  return on.filter((a) => !isSiteTab(a)).concat(on.filter(isSiteTab));
+};
+const SITES_H = 31;   // the websites' bar
+const hasSiteTabs = () => enabledApps().some(isSiteTab);
 const appById = (id) => appList().find((a) => a.id === id);
 function setAppConfig(id, patch) {
   config.apps[id] = { ...(config.apps[id] || {}), ...patch };
@@ -336,7 +351,7 @@ const framed = () => !!win && !win.isFullScreen();
 function layout() {
   if (!win) return;
   const { width, height } = win.getContentBounds();
-  const top = win.isFullScreen() ? 0 : TITLE_H;
+  const top = win.isFullScreen() ? 0 : TITLE_H + (hasSiteTabs() ? SITES_H : 0);
   // Windows 11 draws its own 1-point window border over the outermost pixels (black with a
   // contrast theme), so ArrDeck's white line sits 1 point inside it and the apps 2 points in.
   const edge = framed() ? 2 : 0;
@@ -362,6 +377,7 @@ async function applyCss(entry) {
   entry.css = [];
   if (!entry.app) return;   // Home styles itself
   const parts = [NO_FORCED_COLORS];
+  if (entry.app.site) parts.push(":root { color-scheme: dark; }");   // websites: dark scrollbars and form controls
   const style = config.highContrast ? `${styleFor(entry.app)}\n${EXTRA_STYLE[entry.app.kind] || ""}` : "";
   if (style) {
     // The style as it is (it has the rules for html / body / :root), plus a copy with every rule
@@ -458,13 +474,82 @@ function darkPlexPages(wc) {
   });
 }
 
+// Websites in their own dark look. AniList follows the system (ArrDeck tells every page "dark"); Nyaa keeps
+// its choice in the page's storage: set to dark once, so switching it back to light (its moon button) sticks.
+const SITE_DARK = {
+  "nyaa.si": `if (!localStorage.getItem("theme")) { localStorage.setItem("theme", "dark"); if (typeof setThemeDark === "function") setThemeDark(); }`,
+  "anilist.co": `if (!localStorage.getItem("site-theme")) { localStorage.setItem("site-theme", "system"); }`,
+};
+function siteDark(entry) {
+  try {
+    const c = entry.view.webContents;
+    const js = SITE_DARK[new URL(c.getURL()).hostname.replace(/^www\./, "")];
+    if (js) c.executeJavaScript(`try { ${js} } catch {}`).catch(() => {});
+  } catch {}
+}
+
+// ---- magnet links and .torrent files (Nyaa…) -> qBittorrent ------------------------------
+// Nothing on a PC opens them unless a torrent program says so; ArrDeck hands them to the qBittorrent
+// of its qBittorrent tab instead (its Web UI API: fine without a sign-in when "Bypass authentication
+// for clients on localhost" is on, qBittorrent's default for 127.0.0.1). It asks first.
+const torrentSessions = new WeakSet();
+function watchTorrentDownloads(ses) {
+  if (torrentSessions.has(ses)) return;
+  torrentSessions.add(ses);
+  ses.on("will-download", (_e, item) => {
+    const name = item.getFilename() || "download.torrent";
+    if (!/\.torrent$/i.test(name) && item.getMimeType() !== "application/x-bittorrent") return;   // other files: the usual Save as
+    const dir = path.join(app.getPath("temp"), "ArrDeck-torrents");
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, `${Date.now()}-${name.replace(/[^\w.\-\[\]() ]+/g, "_")}`);
+    item.setSavePath(file);
+    item.once("done", async (_e2, state) => {
+      if (state === "completed") await addTorrent({ file, name });
+      fs.rm(file, { force: true }, () => {});
+    });
+  });
+}
+function magnetName(magnet) {
+  try { return new URLSearchParams(magnet.replace(/^magnet:\?/i, "")).get("dn") || "this magnet link"; } catch { return "this magnet link"; }
+}
+async function addTorrent({ magnet, file, name }) {
+  const q = appById("qbittorrent");
+  const what = magnet ? magnetName(magnet) : name.replace(/\.torrent$/i, "");
+  const { response } = await dialog.showMessageBox(win, {
+    type: "question", buttons: ["Add to qBittorrent", "Cancel"], defaultId: 0, cancelId: 1, noLink: true,
+    title: "ArrDeck", message: "Download this with qBittorrent?", detail: `${what}\n\nqBittorrent at ${q.url}`,
+  });
+  if (response !== 0) return;
+  try {
+    const form = new FormData();
+    if (magnet) form.append("urls", magnet);
+    else form.append("torrents", new Blob([fs.readFileSync(file)], { type: "application/x-bittorrent" }), path.basename(name));
+    const res = await fetch(`${q.url}/api/v2/torrents/add`, { method: "POST", body: form, signal: AbortSignal.timeout(20000) });
+    const text = (await res.text()).trim();
+    if (res.status === 403 || res.status === 401) throw new Error("qBittorrent wants a sign-in from ArrDeck. In qBittorrent: Options → Web UI → tick \"Bypass authentication for clients on localhost\".");
+    if (!res.ok || /fail/i.test(text)) throw new Error(`qBittorrent said: ${text || res.status} (already in the list?)`);
+    logEvent(`torrent added: ${what}`);
+    if (Notification.isSupported()) {
+      const n = new Notification({ title: "Added to qBittorrent", body: what, icon: ICON });
+      n.on("click", () => { showWindow(); if (q.on) select(q.id); });
+      n.show();
+    }
+  } catch (err) {
+    const msg = err.name === "TimeoutError" || /fetch failed|ECONNREFUSED/i.test(err.message + (err.cause ? err.cause.code : ""))
+      ? `qBittorrent isn't answering at ${q.url}. Is it running, with its Web UI on? (The address is in Settings → Apps → qBittorrent.)`
+      : err.message;
+    dialog.showMessageBox(win, { type: "warning", title: "ArrDeck", message: "Couldn't add it to qBittorrent", detail: `${what}\n\n${msg}`, noLink: true });
+  }
+}
+
 function errorPage(a, desc) {
   const esc = (s) => String(s).replace(/[<>&"]/g, "");
+  const site = !!a.site;
   const html = `<!doctype html><meta charset="utf-8"><body style="margin:0;height:100vh;display:grid;place-items:center;background:#000;color:#fff;font:15px 'Segoe UI',sans-serif;forced-color-adjust:none">
     <div style="text-align:center;border:2px solid #fff;padding:28px 40px;max-width:560px">
     <h2 style="color:#ffd700;margin-top:0">${esc(a.name)} isn't answering</h2>
     <p>Nothing replies at <b>${esc(a.url)}</b> (${esc(desc)}).</p>
-    <p>Is ${esc(a.name)} running? ArrDeck tries again by itself every 15 seconds, or press <b style="color:#ffd700">F5</b>.</p>
+    <p>${site ? "Is this PC online, or is the site down?" : `Is ${esc(a.name)} running?`} ArrDeck tries again by itself every 15 seconds, or press <b style="color:#ffd700">F5</b>.</p>
     <p style="color:#ccc">The address can be changed in ArrDeck's settings (gear, top right).</p></div></body>`;
   return "data:text/html;charset=utf-8," + encodeURIComponent(html);
 }
@@ -486,7 +571,7 @@ function createAppView(a) {
   const entry = { view, app: a, loaded: false, failed: false, css: [], retry: null };
   const c = view.webContents;
   c.setZoomLevel(config.zoom[a.id] || 0);
-  c.on("dom-ready", () => applyCss(entry));
+  c.on("dom-ready", () => { applyCss(entry); siteDark(entry); });
   ignoreWindowsTheme(c);
   watchView(entry, a.id);
   c.on("before-input-event", onShortcut);
@@ -518,24 +603,29 @@ function createAppView(a) {
   // The app's own icon for its tab (what a browser shows on its tab).
   c.on("page-favicon-updated", (_e, urls) => { if (urls && urls[0]) fetchAppIcon(entry.app, urls[0]); });
 
-  // Links: the app's own pages stay here; others open in your browser.
+  // Links: the app's own pages stay here; others open in your browser. A website's tab (AniList, Nyaa…)
+  // is a little browser: every web link opens in the tab itself (Back / Alt+Left returns, Alt+Home = its start page).
+  const inTab = (url) => sameOrigin(url, entry.app.url) || (isSiteTab(entry.app) && /^https?:\/\//i.test(url));
   c.on("will-navigate", (e, url) => {
-    if (sameOrigin(url, entry.app.url) || url.startsWith("data:")) return;
+    if (inTab(url) || url.startsWith("data:")) return;
     e.preventDefault();
-    openExternal(url);
+    if (/^magnet:/i.test(url)) addTorrent({ magnet: url });
+    else openExternal(url);
   });
+  watchTorrentDownloads(c.session);
   c.setWindowOpenHandler(({ url, disposition }) => {
+    if (/^magnet:/i.test(url)) { addTorrent({ magnet: url }); return { action: "deny" }; }
     // Real pop-ups (opened with a size: "new-window") stay pop-ups: Seerr's "Sign in with Plex"
     // first opens /login/plex/loading on Seerr itself, then sends that pop-up to plex.tv and
     // waits for it; loading it into the tab instead left Seerr stuck on its loading screen.
-    const popup = disposition === "new-window" && (sameOrigin(url, entry.app.url) || isPlexAuth(url));
+    const popup = disposition === "new-window" && (inTab(url) || isPlexAuth(url));
     if (popup || isPlexAuth(url) || url === "about:blank") {
       return {
         action: "allow",
         overrideBrowserWindowOptions: { parent: win, ...popupBounds(), autoHideMenuBar: true, backgroundColor: BG, icon: ICON },
       };
     }
-    if (sameOrigin(url, entry.app.url)) c.loadURL(url);
+    if (inTab(url)) c.loadURL(url);
     else openExternal(url);
     return { action: "deny" };
   });
@@ -603,14 +693,17 @@ function select(id) {
   sendState();
 }
 
+let sitesShown = false;
 function sendState() {
   if (!win) return;
   const c = wc();
   const health = dash ? dash.health.length : 0;
+  // the websites' bar came or went: the pages move down / up
+  if (hasSiteTabs() !== sitesShown) { sitesShown = !sitesShown; layout(); }
   win.webContents.send("state", {
     active,
     tabs: [{ id: "home", name: "Home", status: health ? (dash.health.some((h) => h.type === "error") ? "error" : "warn") : "", badge: health || "" }]
-      .concat(enabledApps().map((a) => ({ id: a.id, name: a.name, status: status[a.id] || "", icon: (config.icons || {})[a.id] || "" }))),
+      .concat(enabledApps().map((a) => ({ id: a.id, name: a.name, status: status[a.id] || "", icon: (config.icons || {})[a.id] || "", site: isSiteTab(a) }))),
     canBack: !!(c && c.navigationHistory.canGoBack()),
     canForward: !!(c && c.navigationHistory.canGoForward()),
     settingsOpen: !!settingsView,

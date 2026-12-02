@@ -1,6 +1,7 @@
 // Title bar: app tabs with a status dot, back / forward / reload, the settings gear.
 const deck = window.arrdeck;
 const tabsEl = document.getElementById("tabs");
+const sitesEl = document.getElementById("sites");   // the websites' bar under the title bar
 const backBtn = document.getElementById("back");
 const fwdBtn = document.getElementById("forward");
 const gearBtn = document.getElementById("settings");
@@ -31,6 +32,8 @@ function render(s) {
   if (key === lastKey) return;
   lastKey = key;
   tabsEl.textContent = "";
+  sitesEl.textContent = "";
+  document.body.classList.toggle("hasSites", s.tabs.some((t) => t.site));
   s.tabs.forEach((t, i) => {
     const b = document.createElement("button");
     b.type = "button";
@@ -75,6 +78,7 @@ function render(s) {
     }
     b.addEventListener("dragover", (e) => {
       if (!dragId || t.id === dragId) return;
+      if (!!t.site !== !!(s.tabs.find((x) => x.id === dragId) || {}).site) return;   // apps and websites keep to their own bar
       e.preventDefault();
       clearDrop();
       const r = b.getBoundingClientRect();
@@ -91,11 +95,11 @@ function render(s) {
       if (before === undefined) before = null;
       deck.moveApp(dragId, { before });
     });
-    tabsEl.appendChild(b);
+    (t.site ? sitesEl : tabsEl).appendChild(b);
   });
 }
 let dragId = null;
-function clearDrop() { tabsEl.querySelectorAll(".dropBefore, .dropAfter").forEach((x) => x.classList.remove("dropBefore", "dropAfter")); }
+function clearDrop() { document.querySelectorAll(".dropBefore, .dropAfter").forEach((x) => x.classList.remove("dropBefore", "dropAfter")); }
 
 deck.onState(render);
 deck.getState();

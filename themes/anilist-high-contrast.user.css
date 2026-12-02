@@ -1,0 +1,40 @@
+/* ==UserStyle==
+@name           AniList black (Animekeeper style)
+@namespace      farathim.animekeeper
+@version        1.0.0
+@description    AniList on black with bright text instead of its navy dark theme - the dark look of Animekeeper, Shelfkeeper and ArrDeck.
+@author         Farathim
+@license        MIT
+==/UserStyle== */
+
+@-moz-document domain("anilist.co") {
+  /* AniList paints everything from these variables (as "R,G,B"); on body with !important they win over
+     every AniList theme (default, dark, contrast). */
+  body, body[class] {
+    --color-background: 0,0,0 !important;              /* the page */
+    --color-foreground: 22,22,22 !important;           /* cards, the top bar */
+    --color-foreground-grey: 14,14,14 !important;
+    --color-foreground-grey-dark: 8,8,8 !important;
+    --color-foreground-blue: 14,14,14 !important;
+    --color-foreground-blue-dark: 8,8,8 !important;
+    --color-text: 235,235,235 !important;              /* was a dim blue-grey */
+    --color-text-light: 200,200,200 !important;
+    --color-text-lighter: 215,215,215 !important;
+    --color-text-bright: 255,255,255 !important;
+    --color-shadow-blue: 0,0,0 !important;
+    --color-background-100: 22,22,22 !important;
+    --color-background-200: 0,0,0 !important;
+    --color-background-300: 40,40,40 !important;
+    --color-gray-100: 22,22,22 !important;
+    --color-gray-200: 0,0,0 !important;
+    --color-gray-300: 40,40,40 !important;
+  }
+  html, body { background: #000000 !important; }
+
+  /* the menu along the top (its own navy, not from the variables); see-through over a picture as before */
+  .nav-unscoped, .nav-unscoped.transparent:hover { background: #161616 !important; color: #e6e6e6 !important; border-bottom: 1px solid #333333; }
+  .nav-unscoped.transparent { background: rgba(0, 0, 0, .55) !important; color: #ffffff !important; }
+  .nav-unscoped .link:hover, .nav-unscoped a:hover { color: #ffffff !important; }
+  .quick-search { background: rgba(0, 0, 0, .92) !important; }
+  :focus-visible { outline: 2px solid #ffd700 !important; outline-offset: 1px; }
+}

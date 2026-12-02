@@ -15,7 +15,7 @@ const APPS = [
   { id: "cleanuparr", name: "Cleanuparr", url: "http://127.0.0.1:11011", kind: "web",  media: null,     on: false, color: "#2dd4bf", style: "cleanuparr-high-contrast.user.css" },
   { id: "qbittorrent", name: "qBittorrent", url: "http://127.0.0.1:8080", kind: "web", media: null,     on: false, color: "#3b82f6", style: "qbittorrent-high-contrast.user.css" },
   // websites (sign in once in the tab, like a browser). Magnet links and .torrent files from any tab go to qBittorrent.
-  { id: "anilist",    name: "AniList",    url: "https://anilist.co",     kind: "web",  media: null,     on: false, color: "#02a9ff", site: true },
+  { id: "anilist",    name: "AniList",    url: "https://anilist.co",     kind: "web",  media: null,     on: false, color: "#02a9ff", site: true, style: "anilist-high-contrast.user.css" },
   { id: "nyaa",       name: "Nyaa",       url: "https://nyaa.si",        kind: "web",  media: null,     on: false, color: "#5b8fd6", site: true, style: "nyaa-high-contrast.user.css" },
 ];
 

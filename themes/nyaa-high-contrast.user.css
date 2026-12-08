@@ -1,7 +1,7 @@
 /* ==UserStyle==
 @name           Nyaa readable links (Animekeeper style)
 @namespace      farathim.animekeeper
-@version        1.0.4
+@version        1.0.5
 @description    Nyaa's dark theme with easy-to-read torrent names: white, gold under the mouse, light grey once opened.
 @author         Farathim
 @license        MIT
@@ -51,6 +51,10 @@
   /* full torrent names: wrap onto more rows instead of being cut off with "..." */
   table.torrent-list > tbody > tr > td:nth-child(2) { white-space: normal !important; overflow: visible !important; text-overflow: clip !important; }
   table.torrent-list > tbody > tr > td:nth-child(2) a:not(.comments) { overflow-wrap: anywhere; }
+  /* the other columns (links, size, date, counts) always stay on one line */
+  table.torrent-list > tbody > tr > td:not(:nth-child(2)) { white-space: nowrap !important; }
+  /* a torrent's own page: long titles and file names wrap too, even with no spaces (dots, underscores) */
+  .panel-title, .torrent-file-list li, .torrent-file-list a { white-space: normal !important; overflow-wrap: anywhere; }
   /* the page you're on, at the bottom */
   .pagination > .active > a, .pagination > .active > span { background: #332b00 !important; border-color: #ffd700 !important; color: #ffffff !important; }
   :focus-visible { outline: 2px solid #ffd700 !important; outline-offset: 1px; }

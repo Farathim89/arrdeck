@@ -571,6 +571,9 @@ async function addTorrent({ magnet, file, name }) {
       : /^ok\.?$/i.test(text);
     if (!res.ok || !added) throw new Error(`qBittorrent didn't take it (already in its list?).\n\nIt said: ${text || res.status}`);
     logEvent(`torrent added: ${what}`);
+    const hash = (json && (json.added_torrent_ids || [])[0])
+      || (magnet && (magnet.match(/xt=urn:btih:([0-9a-f]{40})/i) || [])[1]);
+    if (hash) fixTorrentName(q.url, hash.toLowerCase());
     if (Notification.isSupported()) {
       const n = new Notification({ title: "Added to qBittorrent", body: what, icon: ICON });
       n.on("click", () => { showWindow(); if (q.on) select(q.id); });
@@ -582,6 +585,47 @@ async function addTorrent({ magnet, file, name }) {
       : err.message;
     dialog.showMessageBox(win, { type: "warning", title: "ArrDeck", message: "Couldn't add it to qBittorrent", detail: `${what}\n\n${msg}`, noLink: true });
   }
+}
+
+// Sonarr finds its downloads by the torrent's name, and Nyaa's batch names often carry no season
+// ("Saikin, Imouto no … | Recently, my sister is unusual. [BDRip 1080p] [Exp]"), so Sonarr ignores
+// them. When the files inside say "S01E07", the torrent gets a name built from them instead:
+// "Saikin, Imouto no … - S01 [BDRip 1080p] [Exp]".
+const SEASON_IN_NAME = /\bS\d{1,2}(E\d{1,4})?\b|\bSeasons?[ ._-]*\d|\b\d{1,4}\s*[-~]\s*\d{1,4}\b|\bE\d{1,4}\b|\s-\s\d{1,4}\b/i;
+function seasonPackName(files) {
+  const eps = files
+    .filter(f => /\.(mkv|mp4|avi|m4v|ts|webm)$/i.test(f.name) && f.priority !== 0)
+    .map(f => ({ base: f.name.split("/").pop(), m: f.name.split("/").pop().match(/^(.*?)[ ._-]*\bS(\d{1,2})E\d{1,4}\b(.*)$/i) }))
+    .filter(x => x.m && +x.m[2] > 0);
+  if (eps.length < 2) return null;
+  const count = {};
+  for (const x of eps) count[+x.m[2]] = (count[+x.m[2]] || 0) + 1;
+  const season = +Object.keys(count).sort((a, b) => count[b] - count[a])[0];
+  const pick = eps.find(x => +x.m[2] === season);
+  const show = pick.m[1].replace(/[ ._-]+$/, "").trim();
+  const tags = (pick.m[3].replace(/\.[^.]+$/, "").match(/\[[^\]]*\]|\([^)]*\)/g) || [])
+    .filter(t => !/^\[[0-9a-f]{8}\]$/i.test(t));   // not the [C5632A9C] checksum
+  if (!show) return null;
+  return `${show} - S${String(season).padStart(2, "0")}${tags.length ? " " + tags.join(" ") : ""}`;
+}
+async function fixTorrentName(qUrl, hash) {
+  try {
+    for (let i = 0; i < 120; i++) {   // a magnet needs its file list from the swarm first: wait up to 10 minutes
+      const files = await fetch(`${qUrl}/api/v2/torrents/files?hash=${hash}`, { signal: AbortSignal.timeout(10000) })
+        .then(r => r.ok ? r.json() : null).catch(() => null);
+      if (files && files.length) {
+        const [t] = await fetch(`${qUrl}/api/v2/torrents/info?hashes=${hash}`).then(r => r.json());
+        if (!t || SEASON_IN_NAME.test(t.name)) return;
+        const name = seasonPackName(files);
+        if (!name) return;
+        await fetch(`${qUrl}/api/v2/torrents/rename`, { method: "POST", body: new URLSearchParams({ hash, name }) });
+        logEvent(`torrent renamed for Sonarr: "${t.name}" -> "${name}"`);
+        return;
+      }
+      if (files === null && i > 3) return;   // gone from qBittorrent
+      await new Promise(r => setTimeout(r, 5000));
+    }
+  } catch {}
 }
 
 function errorPage(a, desc) {

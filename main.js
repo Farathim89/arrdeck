@@ -608,6 +608,59 @@ function seasonPackName(files) {
   if (!show) return null;
   return `${show} - S${String(season).padStart(2, "0")}${tags.length ? " " + tags.join(" ") : ""}`;
 }
+// Packs numbered straight through ("Ranma[1989].-.001.-.1080p…" … "161") are read by episode
+// numbers that TheTVDB often has wrong, and words like "(1989)" can point Sonarr at another
+// season. When Sonarr knows the show, each file is renamed after the episode it is in Sonarr's
+// own order (S01E01, S01E02 … S07E25), keeping its pack number: "Ranma ½ - S02E01 - 019 [1080p BluRay x264 DHD].mkv".
+const VIDEO = /\.(mkv|mp4|avi|m4v|ts|webm)$/i;
+const NOT_PLAIN_NUMBERS = /\bS\d{1,2}(E\d{1,4})?\b|\bSeason\b|\d+(st|nd|rd|th)[ ._-]*Season|\bPart[ ._-]*\d|\bCour\b|\b(OVA|OAD|ONA|Special|SP|Movie|NCOP|NCED|Creditless|Extras?|Bonus|Trailer|PV)\b/i;
+function packNumbers(files) {
+  const runs = files.map(f => (f.base.replace(VIDEO, "").replace(/\[[0-9a-f]{8}\]/gi, "").match(/\d+/g) || []).map(Number));
+  if (!runs.every(r => r.length === runs[0].length)) return null;
+  for (let k = 0; k < runs[0].length; k++) {
+    const nums = runs.map(r => r[k]);
+    if (new Set(nums).size !== nums.length) continue;   // the one number that differs per file
+    const sorted = [...nums].sort((a, b) => a - b);
+    if (sorted[0] !== 1 || sorted.some((n, i) => n !== i + 1)) return null;   // 1, 2, 3 … with no gaps
+    return nums;
+  }
+  return null;
+}
+async function renumberPack(qUrl, hash, torrentName, all) {
+  const files = all.filter(f => VIDEO.test(f.name) && f.priority !== 0).map(f => ({ ...f, base: f.name.split("/").pop() }));
+  if (files.length < 3 || files.some(f => NOT_PLAIN_NUMBERS.test(f.base)) || NOT_PLAIN_NUMBERS.test(torrentName)) return;
+  const nums = packNumbers(files);
+  if (!nums) return;
+  for (const s of appList().filter(a => a.on && a.kind === "arr3" && a.media === "series")) {
+    const key = getKey(s.id);
+    if (!key) continue;
+    const get = (p) => fetch(`${s.url.replace(/\/+$/, "")}/api/v3/${p}`, { headers: { "X-Api-Key": key }, signal: AbortSignal.timeout(15000) }).then(r => r.ok ? r.json() : null);
+    try {
+      const p = await get(`parse?title=${encodeURIComponent(files[0].base)}`);
+      if (!p || !p.series || !(p.parsedEpisodeInfo?.absoluteEpisodeNumbers || []).length) continue;   // not this Sonarr's, or not plain numbers
+      const eps = (await get(`episode?seriesId=${p.series.id}`) || []).filter(e => e.seasonNumber > 0)
+        .sort((a, b) => a.seasonNumber - b.seasonNumber || a.episodeNumber - b.episodeNumber);
+      if (Math.max(...nums) > eps.length) return;   // more files than the show has episodes: not sure what they are
+      const show = p.series.title.replace(/[<>:"/\\|?*]/g, "").trim();
+      const b = files[0].base;
+      const tags = [(b.match(/\b\d{3,4}p\b/i) || [])[0], (b.match(/\b(Blu-?Ray|BDRip|BD|WEB-?DL|WEB-?Rip|WEB|HDTV|DVD(Rip)?)\b/i) || [])[0],
+        (b.match(/\b(x26[45]|HEVC|AVC|AV1|H\.?26[45])\b/i) || [])[0], p.parsedEpisodeInfo.releaseGroup].filter(Boolean);
+      const width = String(eps.length).length < 3 ? 2 : 3;
+      let n = 0;
+      for (let i = 0; i < files.length; i++) {
+        const e = eps[nums[i] - 1], f = files[i];
+        const dir = f.name.includes("/") ? f.name.slice(0, f.name.lastIndexOf("/") + 1) : "";
+        const ext = f.base.match(VIDEO)[0];
+        const newPath = `${dir}${show} - S${String(e.seasonNumber).padStart(2, "0")}E${String(e.episodeNumber).padStart(2, "0")} - ${String(nums[i]).padStart(width, "0")}${tags.length ? ` [${tags.join(" ")}]` : ""}${ext}`;
+        if (newPath === f.name) continue;
+        const r = await fetch(`${qUrl}/api/v2/torrents/renameFile`, { method: "POST", body: new URLSearchParams({ hash, oldPath: f.name, newPath }) });
+        if (r.ok) n++;
+      }
+      if (n) logEvent(`renamed ${n} files of "${torrentName}" to Sonarr's episode order (${p.series.title})`);
+      return;
+    } catch {}
+  }
+}
 async function fixTorrentName(qUrl, hash) {
   try {
     for (let i = 0; i < 120; i++) {   // a magnet needs its file list from the swarm first: wait up to 10 minutes
@@ -615,7 +668,9 @@ async function fixTorrentName(qUrl, hash) {
         .then(r => r.ok ? r.json() : null).catch(() => null);
       if (files && files.length) {
         const [t] = await fetch(`${qUrl}/api/v2/torrents/info?hashes=${hash}`).then(r => r.json());
-        if (!t || SEASON_IN_NAME.test(t.name)) return;
+        if (!t) return;
+        await renumberPack(qUrl, hash, t.name, files);
+        if (SEASON_IN_NAME.test(t.name)) return;
         const name = seasonPackName(files);
         if (!name) return;
         await fetch(`${qUrl}/api/v2/torrents/rename`, { method: "POST", body: new URLSearchParams({ hash, name }) });

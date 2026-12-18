@@ -3,9 +3,9 @@
 // ArrDeck is one portable .exe. When a newer release is out, the title bar shows
 // "Update x.y.z". A click downloads the new ArrDeck.exe next to the settings
 // (ArrDeck-data\update), checks its SHA-256 against the one GitHub gives (or the
-// release's SHA256SUMS.txt) and asks to restart. Then a small hidden PowerShell
-// waits for ArrDeck to close, puts the new .exe in place of the old one (same
-// name, same folder: ArrDeck-data stays) and starts it again. Nothing installs
+// release's SHA256SUMS.txt) and asks to restart. The new .exe then waits for
+// ArrDeck to close, copies itself over the old one (same name, same folder:
+// ArrDeck-data stays) and starts it again (update-apply.js). No PowerShell. Nothing installs
 // without a click. Started with "electron ." (not the .exe): it only links to
 // the release page.
 
@@ -171,46 +171,41 @@ module.exports = function createUpdater({ getWin, dataDir, getConfig, saveConfig
       detail: "Restart now to finish. Choose Later and it goes in when you close ArrDeck.",
       buttons: ["Restart now", "Later"], defaultId: 0, cancelId: 1,
     });
-    if (response === 0) { install(true); app.quit(); }
+    if (response !== 0) return;
+    if (install(true)) return app.quit();
+    say({ type: "warning", message: "Couldn't install the update", detail: `ArrDeck.exe couldn't be replaced, so nothing changed. Details are in ${path.join(updateDir, "install.log")}.`, buttons: ["Close"] });
   }
 
-  // A hidden PowerShell (update\install.ps1, log in update\install.log) waits for ArrDeck.exe
-  // to close, swaps in the new one and starts it again if asked. It is started through WMI,
-  // not as our child: the portable .exe runs ArrDeck in a Windows job that ends every process
-  // of ours when ArrDeck closes, the swapper included.
+  // The new ArrDeck.exe puts itself in place: ArrDeck starts it as plain Node
+  // (ELECTRON_RUN_AS_NODE=1) with update-apply.js, which waits for this ArrDeck to close,
+  // copies the new .exe over the old one and starts it again if asked (it says what it does).
+  // No PowerShell: security programs (Norton) treat a hidden one as an attack and delete what
+  // it wrote. Log in update\install.log.
+  const log = (m) => { try { fs.appendFileSync(path.join(updateDir, "install.log"), `${new Date().toISOString()} ${m}\r\n`); } catch {} };
   let installing = false;
   function install(restart) {
-    if (installing || state !== "ready" || !exeFile || !fs.existsSync(newExe)) return;
+    if (installing || state !== "ready" || !exeFile || !fs.existsSync(newExe)) return false;
     installing = true;
-    getConfig().updatedFrom = app.getVersion();
-    saveConfig(true);
-    const q = (s) => "'" + String(s).replace(/'/g, "''") + "'";
-    const ps1 = path.join(updateDir, "install.ps1");
-    const script = [
-      `$ProgressPreference = 'SilentlyContinue'`,
-      `$new = ${q(newExe)}; $exe = ${q(exeFile)}; $log = ${q(path.join(updateDir, "install.log"))}`,
-      `function Log($m) { Add-Content -LiteralPath $log -Value ((Get-Date -Format s) + ' ' + $m) }`,
-      `Log "waiting for ArrDeck to close"`,
-      `for ($i = 0; $i -lt 240; $i++) { if (-not (Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe })) { break }; Start-Sleep -Milliseconds 500 }`,
-      `$ok = $false; $err = ''`,
-      `for ($i = 0; $i -lt 60 -and -not $ok; $i++) { try { Move-Item -LiteralPath $new -Destination $exe -Force -ErrorAction Stop; $ok = $true } catch { $err = $_.Exception.Message; Start-Sleep -Milliseconds 500 } }`,
-      `if ($ok) { Log "new ArrDeck.exe is in place" } else { Log ("couldn't replace ArrDeck.exe: " + $err) }`,
-      restart ? `Start-Process -FilePath $exe; Log "started ArrDeck"` : `Log "done (not restarting)"`,
-    ].join("\r\n");
     try {
-      fs.writeFileSync(ps1, "﻿" + script, "utf8");
-      const cmd = `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "${ps1}"`;
-      const launcher = "$si = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ ShowWindow = [uint16]0 };" +
-        `$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = ${q(cmd)}; ProcessStartupInformation = $si };` +
-        "exit $r.ReturnValue";
-      const r = require("child_process").spawnSync("powershell.exe",
-        ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", Buffer.from(launcher, "utf16le").toString("base64")],
-        { windowsHide: true, timeout: 20000 });
-      if (r.status !== 0) throw new Error(`WMI start failed (${r.status})`);
+      const script = path.join(updateDir, "apply.js"), jobFile = path.join(updateDir, "job.json");
+      fs.writeFileSync(script, fs.readFileSync(path.join(__dirname, "update-apply.js")));
+      fs.writeFileSync(jobFile, JSON.stringify({ src: newExe, exe: exeFile, restart, log: path.join(updateDir, "install.log") }));
+      log(`update ${app.getVersion()} -> ${latest ? latest.version : "?"}: starting the new ArrDeck.exe to put itself in place`);
+      const child = require("child_process").spawn(newExe, [script, jobFile],
+        { detached: true, stdio: "ignore", windowsHide: true, cwd: updateDir, env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" } });
+      child.on("error", (err) => log(`the new ArrDeck.exe didn't start: ${err.message}`));
+      if (!child.pid) throw new Error("the new ArrDeck.exe didn't start");   // (gone, or stopped by a security program)
+      child.unref();
     } catch (err) {
+      log(`couldn't install the update: ${err.message}`);
       console.error("update install", err);
       installing = false;
+      return false;
     }
+    state = "idle";
+    getConfig().updatedFrom = app.getVersion();
+    saveConfig(true);
+    return true;
   }
   // Downloaded but you chose Later: it goes in when you close ArrDeck (without starting again).
   app.on("will-quit", () => install(false));
@@ -223,8 +218,13 @@ module.exports = function createUpdater({ getWin, dataDir, getConfig, saveConfig
       saveConfig();
       if (Notification.isSupported()) new Notification({ title: "ArrDeck", body: `Updated to ${app.getVersion()} (from ${from}).`, icon }).show();
     }
-    // Tidy up what an update left (install.log stays until the next update, for checking).
-    try { for (const f of fs.readdirSync(updateDir)) if (f !== "install.log") fs.rmSync(path.join(updateDir, f), { force: true }); } catch {}
+    // Tidy up what an update left (install.log stays, for checking). Right after an update
+    // ArrDeck.new.exe can still be closing for a moment: looked at again after a minute.
+    const tidy = () => {
+      try { for (const f of fs.readdirSync(updateDir)) if (f !== "install.log") fs.rmSync(path.join(updateDir, f), { force: true }); } catch {}
+    };
+    tidy();
+    setTimeout(tidy, 60 * 1000);
     const auto = () => getConfig().updateCheck !== false;
     setTimeout(() => { if (auto()) check(false); }, 8000);
     setInterval(() => { if (auto()) check(false); }, 2 * 60 * 60 * 1000);

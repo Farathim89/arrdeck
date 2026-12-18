@@ -26,6 +26,7 @@
       "apps.js",
       "dashboard.js",
       "update.js",
+      "update-apply.js",
       "keyfinder.js",
       "server.js",
       "preload.js",
